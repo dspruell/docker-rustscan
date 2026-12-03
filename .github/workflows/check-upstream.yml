@@ -1,0 +1,68 @@
+name: check-upstream
+
+# Opens a PR bumping ARG RUSTSCAN_VERSION in the Dockerfile when
+# bee-san/RustScan publishes a new (non-prerelease) release.
+#
+# PRs opened with the default GITHUB_TOKEN do not trigger other workflows, so
+# the bump PR would not be built/tested. Set a repo secret UPSTREAM_PR_TOKEN
+# (fine-grained PAT on this repo: Contents + Pull requests read/write) to fix
+# that. Without it the workflow falls back to GITHUB_TOKEN, which also requires
+# Settings > Actions > "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with latest upstream release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(sed -n 's/^ARG RUSTSCAN_VERSION=//p' Dockerfile)
+          latest=$(gh api repos/bee-san/RustScan/releases/latest --jq .tag_name)
+          latest=${latest#v}
+          echo "current=$current latest=$latest"
+
+          if [[ ! "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::warning::Unexpected upstream tag format '$latest'; skipping"
+            exit 0
+          fi
+          if [[ "$latest" == "$current" ]] || \
+             [[ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" != "$latest" ]]; then
+            echo "Up to date."
+            exit 0
+          fi
+          # The image builds from crates.io; wait until the release is published there.
+          if ! curl -fsS -A "${{ github.repository }} check-upstream" \
+               "https://crates.io/api/v1/crates/rustscan/$latest" > /dev/null; then
+            echo "::notice::rustscan $latest is not on crates.io yet; will retry next run"
+            exit 0
+          fi
+
+          sed -i "s/^ARG RUSTSCAN_VERSION=.*/ARG RUSTSCAN_VERSION=$latest/" Dockerfile
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.check.outputs.latest
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.UPSTREAM_PR_TOKEN || github.token }}
+          branch: upstream/rustscan-${{ steps.check.outputs.latest }}
+          commit-message: Bump RustScan to ${{ steps.check.outputs.latest }}
+          title: Bump RustScan to ${{ steps.check.outputs.latest }}
+          body: |
+            Upstream release: https://github.com/bee-san/RustScan/releases/tag/${{ steps.check.outputs.latest }}
+
+            Opened automatically by the `check-upstream` workflow. Merging publishes the new image tags.
+          delete-branch: true
