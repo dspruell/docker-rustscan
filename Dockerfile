@@ -12,7 +12,7 @@ RUN apk add --no-cache musl-dev
 RUN cargo install --locked --version "${RUSTSCAN_VERSION}" --root /out rustscan \
     && /out/bin/rustscan --version
 
-FROM alpine:3.24
+FROM alpine:3.25
 ARG RUSTSCAN_VERSION
 # nmap-scripts and nmap-nselibs are needed for -sC / --script / -sV.
 RUN apk add --no-cache \
