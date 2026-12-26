@@ -3,7 +3,7 @@
 # RustScan release to package. This is the single source of truth for the
 # image version: the build workflow reads it to tag the image, and the
 # check-upstream workflow bumps it when bee-san/RustScan publishes a release.
-ARG RUSTSCAN_VERSION=2.4.1
+ARG RUSTSCAN_VERSION=3.0.0
 
 FROM rust:1.100-alpine3.24 AS build
 ARG RUSTSCAN_VERSION
